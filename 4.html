@@ -1,0 +1,179 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes">
+    <title>教师端 · 经营预算控制</title>
+    <style>
+        * { box-sizing: border-box; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 0; }
+        body { background: #f0f5fc; padding: 16px; min-height: 100vh; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        h1 { font-size: 1.8rem; color: #0f3b60; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        h1 span { background: #1e6df2; color: white; font-size: 1rem; padding: 6px 18px; border-radius: 40px; }
+        .control-panel { background: white; border-radius: 28px; padding: 22px; margin-bottom: 30px; box-shadow: 0 8px 20px rgba(0,30,60,0.1); }
+        .module-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 15px; padding: 12px 0; border-bottom: 1px solid #e2ecfc; }
+        .module-row:last-child { border-bottom: none; }
+        .module-name { font-size: 1.3rem; font-weight: 600; color: #1a446b; min-width: 100px; }
+        .btn-group { display: flex; gap: 12px; }
+        .btn { padding: 10px 28px; border-radius: 40px; border: none; font-weight: 600; font-size: 1rem; cursor: pointer; transition: 0.15s; }
+        .btn-start { background: #1e6df2; color: white; box-shadow: 0 4px 10px rgba(30,109,242,0.3); }
+        .btn-start:disabled { background: #b8cae6; box-shadow: none; cursor: not-allowed; }
+        .btn-reset { background: #ffb85c; color: #3b2a00; }
+        .btn-reset:disabled { background: #e5d5bb; cursor: not-allowed; }
+        .groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; margin-top: 20px; }
+        .group-card { background: white; border-radius: 24px; padding: 20px; border: 1px solid #d2e2f5; box-shadow: 0 5px 12px rgba(0,0,0,0.02); }
+        .group-title { font-size: 1.3rem; font-weight: 700; color: #133857; margin-bottom: 16px; border-left: 6px solid #1e6df2; padding-left: 12px; }
+        .stat-item { display: flex; justify-content: space-between; background: #f7fbff; padding: 10px 14px; border-radius: 30px; margin: 8px 0; font-size: 0.95rem; }
+        .stat-label { font-weight: 600; color: #24537c; }
+        .stat-value { font-weight: 500; }
+        .badge-pending { color: #a9701a; background: #fff2df; padding: 3px 12px; border-radius: 30px; }
+        .badge-started { color: #1e6df2; background: #e3edff; padding: 3px 12px; border-radius: 30px; }
+        .badge-completed { color: #0f7a3e; background: #dcf5e4; padding: 3px 12px; border-radius: 30px; }
+        .badge-expired { color: #b13e2c; background: #ffe6e0; padding: 3px 12px; border-radius: 30px; }
+        .footer { color: #54718f; margin-top: 30px; border-top: 1px dashed #b7d0eb; padding-top: 20px; text-align: center; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>👩‍🏫 教师控制台 <span>预算闯关 · 8组实时</span></h1>
+
+    <div class="control-panel">
+        <h2 style="font-size:1.4rem; margin-bottom:16px;">⏯️ 模块控制 (点击开始后学生端方可答题)</h2>
+        <div id="moduleControls"></div>
+    </div>
+
+    <h2 style="display:flex; align-items:center; gap:10px;">📊 各小组进度 <span style="font-size:0.9rem; background:#e2ecfc; padding:5px 15px; border-radius:30px;">每2秒自动刷新</span></h2>
+    <div id="groupsGrid" class="groups-grid"></div>
+
+    <div class="footer">
+        * 教师开始模块后，学生端可见倒计时并按顺序填写，正确后自动解锁下一格。
+    </div>
+</div>
+
+<script>
+    (function() {
+        // 模块定义：ID、名称、总时长（秒）、步骤总数
+        const MODULES = [
+            { id: 'sales', name: '销售预算', time: 480, totalSteps: 12 },
+            { id: 'production', name: '生产预算', time: 360, totalSteps: 8 },
+            { id: 'material', name: '直接材料', time: 720, totalSteps: 12 },
+            { id: 'labor', name: '直接人工', time: 300, totalSteps: 4 }
+        ];
+
+        // 初始化localStorage
+        function initStorage() {
+            let data = localStorage.getItem('teacherData');
+            if (!data) {
+                let defaultData = {
+                    modules: {
+                        sales: { started: false, startTime: null },
+                        production: { started: false, startTime: null },
+                        material: { started: false, startTime: null },
+                        labor: { started: false, startTime: null }
+                    },
+                    groups: {}
+                };
+                // 创建8个小组
+                for (let g = 1; g <= 8; g++) {
+                    defaultData.groups[`group${g}`] = {
+                        sales: { correct: 0, total: 12, status: 'pending' },
+                        production: { correct: 0, total: 8, status: 'pending' },
+                        material: { correct: 0, total: 12, status: 'pending' },
+                        labor: { correct: 0, total: 4, status: 'pending' }
+                    };
+                }
+                localStorage.setItem('teacherData', JSON.stringify(defaultData));
+            }
+        }
+        initStorage();
+
+        function getData() { return JSON.parse(localStorage.getItem('teacherData')); }
+        function saveData(data) { localStorage.setItem('teacherData', JSON.stringify(data)); }
+
+        // 渲染模块控制按钮
+        function renderModuleControls() {
+            const data = getData();
+            const container = document.getElementById('moduleControls');
+            let html = '';
+            MODULES.forEach(mod => {
+                const started = data.modules[mod.id].started;
+                html += `<div class="module-row">
+                    <span class="module-name">${mod.name}</span>
+                    <div class="btn-group">
+                        <button class="btn btn-start" data-mod="${mod.id}" ${started ? 'disabled' : ''}>▶ 开始</button>
+                        <button class="btn btn-reset" data-mod="${mod.id}" ${!started ? 'disabled' : ''}>↺ 重置</button>
+                    </div>
+                </div>`;
+            });
+            container.innerHTML = html;
+
+            document.querySelectorAll('.btn-start').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const mod = e.target.dataset.mod;
+                    const data = getData();
+                    data.modules[mod].started = true;
+                    data.modules[mod].startTime = Date.now();
+                    for (let g in data.groups) {
+                        if (data.groups[g][mod].status === 'pending') {
+                            data.groups[g][mod].status = 'started';
+                        }
+                    }
+                    saveData(data);
+                    renderModuleControls();
+                    renderGroupsGrid();
+                });
+            });
+
+            document.querySelectorAll('.btn-reset').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const mod = e.target.dataset.mod;
+                    const data = getData();
+                    data.modules[mod].started = false;
+                    data.modules[mod].startTime = null;
+                    for (let g in data.groups) {
+                        data.groups[g][mod] = { correct: 0, total: data.groups[g][mod].total, status: 'pending' };
+                    }
+                    saveData(data);
+                    renderModuleControls();
+                    renderGroupsGrid();
+                });
+            });
+        }
+
+        // 渲染小组网格
+        function renderGroupsGrid() {
+            const data = getData();
+            const groups = data.groups;
+            const container = document.getElementById('groupsGrid');
+            let html = '';
+            for (let g = 1; g <= 8; g++) {
+                const grp = groups[`group${g}`];
+                if (!grp) continue;
+                html += `<div class="group-card"><div class="group-title">第 ${g} 组</div>`;
+
+                const modules = ['sales','production','material','labor'];
+                const names = { sales:'销售', production:'生产', material:'材料', labor:'人工' };
+                modules.forEach(mod => {
+                    const m = grp[mod];
+                    let statusClass = 'badge-pending', statusText = '未开始';
+                    if (m.status === 'started') { statusClass = 'badge-started'; statusText = '进行中'; }
+                    else if (m.status === 'completed') { statusClass = 'badge-completed'; statusText = '已完成'; }
+                    else if (m.status === 'expired') { statusClass = 'badge-expired'; statusText = '时间到'; }
+                    html += `<div class="stat-item"><span class="stat-label">${names[mod]}</span> <span class="stat-value">${m.correct}/${m.total} <span class="${statusClass}">${statusText}</span></span></div>`;
+                });
+                html += `</div>`;
+            }
+            container.innerHTML = html;
+        }
+
+        renderModuleControls();
+        renderGroupsGrid();
+        setInterval(() => {
+            renderModuleControls();
+            renderGroupsGrid();
+        }, 2000);
+    })();
+</script>
+</body>
+</html>

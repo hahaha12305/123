@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes">
+    <title>学生端 · 经营预算闯关</title>
+    <style>
+        * { box-sizing: border-box; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 0; }
+        body { background: #f2f7fd; padding: 16px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .header { background: white; border-radius: 40px; padding: 16px 24px; margin-bottom: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 15px; box-shadow: 0 5px 15px rgba(0,30,60,0.05); }
+        .group-select { display: flex; align-items: center; gap: 15px; font-size: 1.1rem; }
+        .group-select select { padding: 10px 24px; border-radius: 40px; border: 2px solid #c1d6f0; font-size: 1rem; background: #f2f8ff; font-weight: 500; }
+        .status-msg { background: #e9f2fc; padding: 8px 24px; border-radius: 40px; font-weight: 500; color: #1a4b77; }
+        .modules-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+        @media (max-width: 800px) { .modules-grid { grid-template-columns: 1fr; } }
+        .module-card { background: white; border-radius: 32px; padding: 20px; box-shadow: 0 10px 25px rgba(0,20,70,0.08); border: 1px solid #dae6f8; }
+        .module-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; }
+        .module-name { font-size: 1.5rem; font-weight: 700; color: #103758; }
+        .timer { background: #ecf3ff; padding: 6px 20px; border-radius: 40px; font-weight: 600; color: #1a3f64; border: 1px solid #b8d2f2; font-size: 1.1rem; }
+        .timer.warning { background: #ffe3d4; color: #b3510e; border-color: #ffb68a; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; background: #fafdff; border-radius: 18px; overflow: hidden; margin: 10px 0; }
+        th { background: #e4eefc; padding: 8px 2px; white-space: nowrap; }
+        td { padding: 8px 2px; text-align: center; border-bottom: 1px solid #dae3f0; }
+        .fixed-cell { background: #f3f9ff; font-weight: 500; }
+        .input-group { display: flex; align-items: center; justify-content: center; gap: 4px; }
+        .editable-input { width: 85px; padding: 8px 5px; border: 2px solid #c9daf2; border-radius: 20px; font-size: 0.8rem; text-align: right; font-weight: 500; background: white; }
+        .editable-input:focus { border-color: #1e6df2; outline: none; box-shadow: 0 0 0 3px rgba(30,109,242,0.15); }
+        .editable-input:disabled { background: #edf4fe; color: #1f4970; border-color: #b3cdf0; }
+        .validation-icon { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 12px; font-weight: bold; cursor: help; flex-shrink: 0; }
+        .icon-correct { background: #d7f2e1; color: #0e753a; }
+        .icon-wrong { background: #ffe1d9; color: #c72a1e; }
+        .auto-value { background: #edf4fe; padding: 4px 10px; border-radius: 30px; font-weight: 600; color: #0e3f69; display: inline-block; min-width: 70px; }
+        .hint-text { background: #fff3db; padding: 6px 15px; border-radius: 40px; font-size: 0.85rem; margin: 8px 0; display: inline-block; }
+        .footer { margin-top: 30px; color: #5a789b; text-align: center; border-top: 1px dashed #bcd2ed; padding-top: 18px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <div class="group-select">
+            <span>👥 选择组别：</span>
+            <select id="groupSelect">
+                <option value="1">第1组</option><option value="2">第2组</option><option value="3">第3组</option>
+                <option value="4">第4组</option><option value="5">第5组</option><option value="6">第6组</option>
+                <option value="7">第7组</option><option value="8">第8组</option>
+            </select>
+        </div>
+        <div class="status-msg" id="globalStatus">请选择组别</div>
+    </div>
+
+    <div class="modules-grid" id="modulesContainer"></div>
+    <div class="footer">必须按顺序填写，正确后自动解锁下一格。时间结束自动显示答案。</div>
+</div>
+
+<script>
+    (function() {
+        // 模块定义（与教师端一致）
+        const MODULES = [
+            { id: 'sales', name: '销售预算', time: 480, steps: 12 },
+            { id: 'production', name: '生产预算', time: 360, steps: 8 },
+            { id: 'material', name: '直接材料', time: 720, steps: 12 },
+            { id: 'labor', name: '直接人工', time: 300, steps: 4 }
+        ];
+
+        // 固定数据（同教师端）
+        const salesVolume = [800,1100,1500,1200];
+        const unitPrice = 1200;
+        const nextQ1Sales = 1000;
+        const materialPerUnit = 5, materialPrice = 200;
+        const laborHours = 7, laborRate = 10;
+
+        // 预期答案
+        const expectedSales = {
+            recover: [0, 384000, 528000, 720000],
+            current: [576000, 792000, 1080000, 864000],
+            ending: [884000, 1028000, 1220000, 1076000]
+        };
+        const expectedProd = {
+            ending: [220, 300, 240, 200],
+            production: [820, 1180, 1440, 1160]
+        };
+        const expectedMaterial = {
+            ending: [590, 720, 580, 600],  // 近似
+            purchase: [4190, 6030, 7060, 5820],
+            payment: [819000, 1022000, 1309000, 1288000]
+        };
+        const expectedLabor = [57400, 82600, 100800, 81200];
+
+        // 步骤顺序定义
+        const stepOrder = {
+            sales: ['recover-1','current-1','ending-1','recover-2','current-2','ending-2','recover-3','current-3','ending-3','recover-4','current-4','ending-4'],
+            production: ['ending-1','production-1','ending-2','production-2','ending-3','production-3','ending-4','production-4'],
+            material: ['ending-1','purchase-1','payment-1','ending-2','purchase-2','payment-2','ending-3','purchase-3','payment-3','ending-4','purchase-4','payment-4'],
+            labor: ['cost-1','cost-2','cost-3','cost-4']
+        };
+
+        // 获取数据
+        function getData() {
+            return JSON.parse(localStorage.getItem('teacherData') || '{}');
+        }
+
+        function saveData(data) {
+            localStorage.setItem('teacherData', JSON.stringify(data));
+        }
+
+        // 当前组
+        let currentGroup = 'group1';
+
+        // 渲染所有模块
+        function renderModules() {
+            const container = document.getElementById('modulesContainer');
+            if (!container) return;
+            const data = getData();
+            if (!data.groups) return;
+            const grp = data.groups[currentGroup];
+            if (!grp) return;
+
+            let html = '';
+
+            // 销售预算
+            html += `<div class="module-card" id="module-sales">`;
+            html += `<div class="module-header"><span class="module-name">📊 销售预算</span><div class="timer" id="timer-sales">--:--</div></div>`;
+            html += `<table><tr><th>季</th><th>销量</th><th>单价</th><th>收入</th><th>收回前期</th><th>本期现销</th><th>现金合计</th><th>期末应收</th></tr>`;
+            for (let q=1; q<=4; q++) {
+                html += `<tr>`;
+                html += `<td class="fixed-cell">Q${q}</td>`;
+                html += `<td class="fixed-cell">${salesVolume[q-1]}</td>`;
+                html += `<td class="fixed-cell">1,200</td>`;
+                html += `<td class="fixed-cell">${(salesVolume[q-1]*unitPrice).toLocaleString()}</td>`;
+                // 收回前期
+                html += `<td class="input-group"><input class="editable-input" id="sales-recover-${q}" data-mod="sales" data-field="recover" data-q="${q}" disabled><span class="validation-icon" id="icon-sales-recover-${q}">⏳</span></td>`;
+                // 本期现销
+                html += `<td class="input-group"><input class="editable-input" id="sales-current-${q}" data-mod="sales" data-field="current" data-q="${q}" disabled><span class="validation-icon" id="icon-sales-current-${q}">⏳</span></td>`;
+                // 现金合计
+                html += `<td class="fixed-cell"><span class="auto-value" id="sales-total-${q}">0</span></td>`;
+                // 期末应收
+                html += `<td class="input-group"><input class="editable-input" id="sales-ending-${q}" data-mod="sales" data-field="ending" data-q="${q}" disabled><span class="validation-icon" id="icon-sales-ending-${q}">⏳</span></td>`;
+                html += `</tr>`;
+            }
+            html += `</table></div>`;
+
+            // 生产预算
+            html += `<div class="module-card" id="module-production">`;
+            html += `<div class="module-header"><span class="module-name">🔧 生产预算</span><div class="timer" id="timer-production">--:--</div></div>`;
+            html += `<table><tr><th>季</th><th>销量</th><th>期末存货</th><th>总需</th><th>期初</th><th>生产量</th></tr>`;
+            for (let q=1; q<=4; q++) {
+                let sales = salesVolume[q-1];
+                let nextSales = q<4 ? salesVolume[q] : nextQ1Sales;
+                let totalNeed = sales + nextSales*0.2;
+                html += `<tr>`;
+                html += `<td class="fixed-cell">Q${q}</td>`;
+                html += `<td class="fixed-cell">${sales}</td>`;
+                html += `<td class="input-group"><input class="editable-input" id="prod-ending-${q}" data-mod="production" data-field="ending" data-q="${q}" disabled><span class="validation-icon" id="icon-prod-ending-${q}">⏳</span></td>`;
+                html += `<td class="fixed-cell" id="prod-total-${q}">${Math.round(totalNeed)}</td>`;
+                html += `<td class="fixed-cell" id="prod-begin-${q}">${q===1?200:'?'}</td>`;
+                html += `<td class="input-group"><input class="editable-input" id="prod-production-${q}" data-mod="production" data-field="production" data-q="${q}" disabled><span class="validation-icon" id="icon-prod-production-${q}">⏳</span></td>`;
+                html += `</tr>`;
+            }
+            html += `</table></div>`;
+
+            // 直接材料
+            html += `<div class="module-card" id="module-material">`;
+            html += `<div class="module-header"><span class="module-name">🧱 直接材料</span><div class="timer" id="timer-material">--:--</div></div>`;
+            html += `<div class="hint-text">期初材料500kg · 期初应付400,000元(Q1付)</div>`;
+            html += `<table><tr><th>季</th><th>生产量</th><th>需用量</th><th>期末材料</th><th>采购量</th><th>采购额</th><th>现金支出</th></tr>`;
+            for (let q=1; q<=4; q++) {
+                let prod = expectedProd.production[q-1];
+                let need = prod * materialPerUnit;
+                html += `<tr>`;
+                html += `<td class="fixed-cell">Q${q}</td>`;
+                html += `<td class="fixed-cell">${prod}</td>`;
+                html += `<td class="fixed-cell">${need}</td>`;
+                html += `<td class="input-group"><input class="editable-input" id="mat-ending-${q}" data-mod="material" data-field="ending" data-q="${q}" disabled><span class="validation-icon" id="icon-mat-ending-${q}">⏳</span></td>`;
+                html += `<td class="input-group"><input class="editable-input" id="mat-purchase-${q}" data-mod="material" data-field="purchase" data-q="${q}" disabled><span class="validation-icon" id="icon-mat-purchase-${q}">⏳</span></td>`;
+                html += `<td class="fixed-cell"><span class="auto-value" id="mat-amount-${q}">0</span></td>`;
+                html += `<td class="input-group"><input class="editable-input" id="mat-payment-${q}" data-mod="material" data-field="payment" data-q="${q}" disabled><span class="validation-icon" id="icon-mat-payment-${q}">⏳</span></td>`;
+                html += `</tr>`;
+            }
+            html += `</table></div>`;
+
+            // 直接人工
+            html += `<div class="module-card" id="module-labor">`;
+            html += `<div class="module-header"><span class="module-name">👷 直接人工</span><div class="timer" id="timer-labor">--:--</div></div>`;
+            html += `<table><tr><th>季</th><th>生产量</th><th>总工时</th><th>工资率</th><th>人工成本</th></tr>`;
+            for (let q=1; q<=4; q++) {
+                let prod = expectedProd.production[q-1];
+                let hours = prod * laborHours;
+                html += `<tr>`;
+                html += `<td class="fixed-cell">Q${q}</td>`;
+                html += `<td class="fixed-cell">${prod}</td>`;
+                html += `<td class="fixed-cell">${hours}</td>`;
+                html += `<td class="fixed-cell">10</td>`;
+                html += `<td class="input-group"><input class="editable-input" id="labor-cost-${q}" data-mod="labor" data-field="cost" data-q="${q}" disabled><span class="validation-icon" id="icon-labor-cost-${q}">⏳</span></td>`;
+                html += `</tr>`;
+            }
+            html += `</table></div>`;
+
+            container.innerHTML = html;
+            attachEvents();
+            updateAllFromData(); // 根据data恢复状态
+        }
+
+        // 绑定输入事件和UI更新
+        function attachEvents() {
+            document.querySelectorAll('.editable-input').forEach(inp => {
+                inp.addEventListener('input', function(e) {
+                    const mod = this.dataset.mod;
+                    const field = this.dataset.field;
+                    const q = parseInt(this.dataset.q);
+                    validateAndProgress(mod, field, q, this);
+                });
+            });
+        }
+
+        // 验证并处理正确解锁
+        function validateAndProgress(mod, field, q, inputEl) {
+            const val = parseFloat(inputEl.value.replace(/,/g, '')) || 0;
+            const expected = getExpected(mod, field, q);
+            const icon = document.getElementById(`icon-${mod}-${field}-${q}`);
+            if (Math.abs(val - expected) < 0.001) {
+                icon.className = 'validation-icon icon-correct';
+                icon.innerText = '✓';
+                // 如果当前输入正是当前步骤，则锁定并启用下一步
+                const stepId = `${mod}-${field}-${q}`;
+                const order = stepOrder[mod];
+                const data = getData();
+                const grp = data.groups[currentGroup];
+                if (!grp) return;
+                // 检查该模块是否已开始
+                if (grp[mod].status !== 'started') return;
+                // 获取当前正确数（已锁定的数量）
+                let correctNow = countCorrect(mod);
+                // 如果正确数正好等于该步骤在顺序中的索引，则锁定该格并增加正确数
+                if (correctNow === order.indexOf(stepId)) {
+                    inputEl.disabled = true;
+                    grp[mod].correct = correctNow + 1;
+                    if (grp[mod].correct === grp[mod].total) {
+                        grp[mod].status = 'completed';
+                    }
+                    saveData(data);
+                    // 启用下一个输入框
+                    enableNextStep(mod);
+                }
+            } else {
+                icon.className = 'validation-icon icon-wrong';
+                icon.innerText = '❌';
+            }
+            updateAutoFields(mod, q);
+        }
+
+        // 统计某模块正确个数（通过disabled且值正确的输入框）
+        function countCorrect(mod) {
+            let cnt = 0;
+            stepOrder[mod].forEach(stepId => {
+                const parts = stepId.split('-');
+                const field = parts[0];
+                const q = parts[1];
+                const inp = document.getElementById(`${mod}-${field}-${q}`);
+                if (inp && inp.disabled) {
+                    const val = parseFloat(inp.value.replace(/,/g, '')) || 0;
+                    const exp = getExpected(mod, field, parseInt(q));
+                    if (Math.abs(val-exp)<0.001) cnt++;
+                }
+            });
+            return cnt;
+        }
+
+        // 启用下一个未填的正确步骤
+        function enableNextStep(mod) {
+            const order = stepOrder[mod];
+            for (let step of order) {
+                const parts = step.split('-');
+                const field = parts[0];
+                const q = parts[1];
+                const inp = document.getElementById(`${mod}-${field}-${q}`);
+                if (inp && !inp.disabled) {
+                    // 如果已启用但未填，就保持
+                    return;
+                }
+            }
+            // 找第一个disabled但值为空的（即还没填的）
+            for (let step of order) {
+                const parts = step.split('-');
+                const field = parts[0];
+                const q = parts[1];
+                const inp = document.getElementById(`${mod}-${field}-${q}`);
+                if (inp && inp.disabled && inp.value.trim() === '') {
+                    // 这种情况不应该发生，但以防万一
+                    inp.disabled = false;
+                    break;
+                }
+            }
+        }
+
+        function getExpected(mod, field, q) {
+            if (mod === 'sales') return expectedSales[field][q-1];
+            if (mod === 'production') return expectedProd[field][q-1];
+            if (mod === 'material') return expectedMaterial[field][q-1];
+            if (mod === 'labor') return expectedLabor[q-1];
+        }
+
+        function updateAutoFields(mod, q) {
+            if (mod === 'sales') {
+                let recover = parseFloat(document.getElementById(`sales-recover-${q}`)?.value.replace(/,/g,'') || 0);
+                let current = parseFloat(document.getElementById(`sales-current-${q}`)?.value.replace(/,/g,'') || 0);
+                document.getElementById(`sales-total-${q}`).innerText = (recover+current).toLocaleString();
+            }
+            if (mod === 'material') {
+                let purchase = parseFloat(document.getElementById(`mat-purchase-${q}`)?.value.replace(/,/g,'') || 0);
+                document.getElementById(`mat-amount-${q}`).innerText = (purchase * materialPrice).toLocaleString();
+            }
+        }
+
+        // 从data恢复所有输入状态
+        function updateAllFromData() {
+            const data = getData();
+            if (!data.groups) return;
+            const grp = data.groups[currentGroup];
+            if (!grp) return;
+            // 根据grp[mod].status决定是否启用倒计时和第一个输入框
+            MODULES.forEach(mod => {
+                const moduleStarted = data.modules[mod.id].started;
+                const grpMod = grp[mod.id];
+                if (moduleStarted && grpMod.status === 'started') {
+                    // 激活第一个未填的步骤
+                    const order = stepOrder[mod.id];
+                    for (let step of order) {
+                        const parts = step.split('-');
+                        const field = parts[0];
+                        const q = parts[1];
+                        const inp = document.getElementById(`${mod.id}-${field}-${q}`);
+                        if (inp) {
+                            if (inp.disabled && inp.value.trim() === '') {
+                                inp.disabled = false;
+                                break;
+                            }
+                        }
+                    }
+                } else if (grpMod.status === 'completed' || grpMod.status === 'expired') {
+                    // 填充答案并禁用
+                    order = stepOrder[mod.id];
+                    order.forEach(step => {
+                        const parts = step.split('-');
+                        const field = parts[0];
+                        const q = parts[1];
+                        const inp = document.getElementById(`${mod.id}-${field}-${q}`);
+                        if (inp) {
+                            inp.value = getExpected(mod.id, field, parseInt(q)).toLocaleString();
+                            inp.disabled = true;
+                            document.getElementById(`icon-${mod.id}-${field}-${q}`).className = 'validation-icon icon-correct';
+                            document.getElementById(`icon-${mod.id}-${field}-${q}`).innerText = '✓';
+                        }
+                    });
+                }
+            });
+        }
+
+        // 倒计时更新
+        function updateTimers() {
+            const data = getData();
+            MODULES.forEach(mod => {
+                const timerSpan = document.getElementById(`timer-${mod.id}`);
+                if (!timerSpan) return;
+                if (data.modules[mod.id].started && !data.groups[currentGroup][mod.id].completed && !data.groups[currentGroup][mod.id].expired) {
+                    const start = data.modules[mod.id].startTime;
+                    const elapsed = Math.floor((Date.now() - start) / 1000);
+                    const left = Math.max(0, mod.time - elapsed);
+                    const mins = Math.floor(left/60);
+                    const secs = left%60;
+                    timerSpan.innerText = `${mins}:${secs<10?'0':''}${secs}`;
+                    if (left <= 60) timerSpan.parentElement.classList.add('warning');
+                    if (left === 0) {
+                        // 时间到，强制填充答案
+                        expireModule(mod.id);
+                    }
+                } else {
+                    timerSpan.innerText = '--:--';
+                }
+            });
+        }
+
+        function expireModule(mod) {
+            const data = getData();
+            const grp = data.groups[currentGroup];
+            if (grp[mod].status === 'started') {
+                grp[mod].status = 'expired';
+                // 填充答案
+                const order = stepOrder[mod];
+                order.forEach(step => {
+                    const parts = step.split('-');
+                    const field = parts[0];
+                    const q = parts[1];
+                    const inp = document.getElementById(`${mod}-${field}-${q}`);
+                    if (inp) {
+                        inp.value = getExpected(mod, field, parseInt(q)).toLocaleString();
+                        inp.disabled = true;
+                        document.getElementById(`icon-${mod}-${field}-${q}`).className = 'validation-icon icon-correct';
+                        document.getElementById(`icon-${mod}-${field}-${q}`).innerText = '✓';
+                    }
+                });
+                saveData(data);
+            }
+        }
+
+        // 组切换
+        document.getElementById('groupSelect').addEventListener('change', (e) => {
+            currentGroup = `group${e.target.value}`;
+            renderModules();
+        });
+
+        // 初始化
+        currentGroup = 'group1';
+        renderModules();
+        setInterval(() => {
+            updateTimers();
+            // 同步数据变化
+            const data = getData();
+            if (data.groups) {
+                // 更新状态文字
+            }
+        }, 1000);
+    })();
+</script>
+</body>
+</html>
